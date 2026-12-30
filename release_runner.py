@@ -27,9 +27,9 @@ import update_publisher as up  # noqa: E402
 
 DEFAULT_VIN = "LBV8V5107GMD64354"
 UA = "BimmerLab-GitHubRelease/1.0"
-MAX_ROUNDS = 10
+MAX_ROUNDS = 14
 MAX_ITEMS = 20
-EMPTY_WAIT_ROUNDS = 6
+EMPTY_WAIT_ROUNDS = 10
 EMPTY_WAIT_SECONDS = 8
 
 
