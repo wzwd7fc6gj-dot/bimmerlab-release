@@ -1,0 +1,67 @@
+name: BimmerLab Cloud Release
+
+on:
+  repository_dispatch:
+    types: [bimmerlab-task]
+  workflow_dispatch:
+
+concurrency:
+  group: bimmerlab-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout release runner
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install cryptography
+
+      - name: Materialize signing keys
+        env:
+          BOTA_SECRET_KEY: ${{ secrets.BOTA_SECRET_KEY }}
+          BOTA_SIGN_PRIVATE_PEM: ${{ secrets.BOTA_SIGN_PRIVATE_PEM }}
+          BOTA_SIGN_PUBLIC_PEM: ${{ secrets.BOTA_SIGN_PUBLIC_PEM }}
+        run: |
+          python - <<'PY'
+          import os, pathlib
+          d = pathlib.Path('pack_data')
+          d.mkdir(exist_ok=True)
+          key = (os.environ.get('BOTA_SECRET_KEY') or '').strip()
+          priv = (os.environ.get('BOTA_SIGN_PRIVATE_PEM') or '').strip()
+          pub = (os.environ.get('BOTA_SIGN_PUBLIC_PEM') or '').strip()
+          if not key or not priv or not pub:
+              raise SystemExit('缺少签名密钥 Secret：BOTA_SECRET_KEY / BOTA_SIGN_PRIVATE_PEM / BOTA_SIGN_PUBLIC_PEM')
+          if not key.endswith('\n'):
+              key += '\n'
+          if not priv.endswith('\n'):
+              priv += '\n'
+          if not pub.endswith('\n'):
+              pub += '\n'
+          (d / 'secret.key').write_text(key, encoding='utf-8')
+          (d / 'sign_private.pem').write_text(priv, encoding='utf-8')
+          (d / 'sign_public.pem').write_text(pub, encoding='utf-8')
+          print('pack_data ready:', sorted(p.name for p in d.iterdir()))
+          PY
+          chmod 600 pack_data/secret.key pack_data/sign_private.pem
+
+      - name: Run cloud release task
+        env:
+          BIMBER_SITE: ${{ secrets.BIMBER_SITE }}
+          BIMBER_ADMIN_KEY: ${{ secrets.BIMBER_ADMIN_KEY }}
+          BIMBER_UPDATE_TOKEN: ${{ secrets.BIMBER_UPDATE_TOKEN }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python release_runner.py
