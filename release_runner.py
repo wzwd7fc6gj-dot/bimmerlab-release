@@ -27,8 +27,10 @@ import update_publisher as up  # noqa: E402
 
 DEFAULT_VIN = "LBV8V5107GMD64354"
 UA = "BimmerLab-GitHubRelease/1.0"
-MAX_ROUNDS = 4
+MAX_ROUNDS = 10
 MAX_ITEMS = 20
+EMPTY_WAIT_ROUNDS = 6
+EMPTY_WAIT_SECONDS = 8
 
 
 class ApiError(Exception):
@@ -331,6 +333,13 @@ def main() -> int:
                 log("拉取任务失败：%s" % scrub(str(e), cfg))
                 return 3
             if not queue and not tasks:
+                # Cloudflare KV 是最终一致的：Worker 刚写入任务就触发 dispatch，
+                # runner 可能在写入传播到其他边缘节点前完成第一次 poll。
+                # 首轮无任务时稍等后继续轮询，避免任务永远留在 pending。
+                if handled == 0 and rnd + 1 < EMPTY_WAIT_ROUNDS:
+                    log("暂未拉取到任务，等待 KV 同步后重试（%d/%d）" % (rnd + 1, EMPTY_WAIT_ROUNDS))
+                    time.sleep(EMPTY_WAIT_SECONDS)
+                    continue
                 log("没有待处理任务（第 %d 轮）" % (rnd + 1))
                 break
             log("第 %d 轮：审核 %d 条，发版 %d 条" % (rnd + 1, len(queue), len(tasks)))
